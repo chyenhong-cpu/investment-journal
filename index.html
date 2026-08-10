@@ -270,7 +270,7 @@
           <div class="field"><label>外資</label><input type="number" step="0.01" id="inst-foreign" oninput="calcTotals()"></div>
           <div class="field"><label>投信</label><input type="number" step="0.01" id="inst-trust" oninput="calcTotals()"></div>
           <div class="field"><label>自營</label><input type="number" step="0.01" id="inst-dealer" oninput="calcTotals()"></div>
-          <div class="field readonly"><label>合計（自動加總）</label><input type="number" id="inst-total" readonly></div>
+          <div class="field readonly"><label>合計（自動加總）</label><input type="text" id="inst-total" readonly></div>
         </div>
       </div>
       <div class="subgroup">
@@ -279,7 +279,7 @@
           <div class="field"><label>外資</label><input type="number" id="fi-foreign" oninput="calcTotals()"></div>
           <div class="field"><label>投信</label><input type="number" id="fi-trust" oninput="calcTotals()"></div>
           <div class="field"><label>自營</label><input type="number" id="fi-dealer" oninput="calcTotals()"></div>
-          <div class="field readonly"><label>三大合計（自動加總）</label><input type="number" id="fi-total" readonly></div>
+          <div class="field readonly"><label>三大合計（自動加總）</label><input type="text" id="fi-total" readonly></div>
           <div class="field"><label>十大特定法人</label><input type="number" id="fi-top10"></div>
           <div class="field"><label>五大交易人</label><input type="number" id="fi-top5"></div>
           <div class="field"><label>總留倉</label><input type="number" id="fi-oi"></div>
@@ -439,12 +439,14 @@ function calcTotals(){
   const t = parseFloat(document.getElementById('inst-trust').value)||0;
   const f = parseFloat(document.getElementById('inst-foreign').value)||0;
   const de = parseFloat(document.getElementById('inst-dealer').value)||0;
-  document.getElementById('inst-total').value = (t+f+de).toFixed(2);
+  const instSum = t+f+de;
+  document.getElementById('inst-total').value = (instSum>0?'+':'') + instSum.toLocaleString(undefined,{minimumFractionDigits:2, maximumFractionDigits:2});
 
   const fd = parseFloat(document.getElementById('fi-dealer').value)||0;
   const ff = parseFloat(document.getElementById('fi-foreign').value)||0;
   const ft = parseFloat(document.getElementById('fi-trust').value)||0;
-  document.getElementById('fi-total').value = (fd+ff+ft).toFixed(0);
+  const fiSum = fd+ff+ft;
+  document.getElementById('fi-total').value = (fiSum>0?'+':'') + fiSum.toLocaleString();
 
   calcPct('taiex-close','taiex-chg','taiex-pct');
   calcPct('tpex-close','tpex-chg','tpex-pct');
@@ -527,7 +529,7 @@ function trendClass(v){
 function fmtSigned(v){
   const n = parseFloat(v);
   if(isNaN(n)) return '--';
-  return (n>0?'+':'') + n;
+  return (n>0?'+':'') + n.toLocaleString(undefined,{maximumFractionDigits:2});
 }
 function fmtMoney(n){
   if(n===null || n===undefined || isNaN(n)) return '--';
