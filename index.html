@@ -267,8 +267,8 @@
       <div class="subgroup">
         <div class="subgroup-title">現貨買賣超（億）</div>
         <div class="grid">
-          <div class="field"><label>投信</label><input type="number" step="0.01" id="inst-trust" oninput="calcTotals()"></div>
           <div class="field"><label>外資</label><input type="number" step="0.01" id="inst-foreign" oninput="calcTotals()"></div>
+          <div class="field"><label>投信</label><input type="number" step="0.01" id="inst-trust" oninput="calcTotals()"></div>
           <div class="field"><label>自營</label><input type="number" step="0.01" id="inst-dealer" oninput="calcTotals()"></div>
           <div class="field readonly"><label>合計（自動加總）</label><input type="number" id="inst-total" readonly></div>
         </div>
@@ -276,9 +276,9 @@
       <div class="subgroup">
         <div class="subgroup-title">期貨未平倉（口）</div>
         <div class="grid">
-          <div class="field"><label>自營</label><input type="number" id="fi-dealer" oninput="calcTotals()"></div>
           <div class="field"><label>外資</label><input type="number" id="fi-foreign" oninput="calcTotals()"></div>
           <div class="field"><label>投信</label><input type="number" id="fi-trust" oninput="calcTotals()"></div>
+          <div class="field"><label>自營</label><input type="number" id="fi-dealer" oninput="calcTotals()"></div>
           <div class="field readonly"><label>三大合計（自動加總）</label><input type="number" id="fi-total" readonly></div>
           <div class="field"><label>十大特定法人</label><input type="number" id="fi-top10"></div>
           <div class="field"><label>五大交易人</label><input type="number" id="fi-top5"></div>
