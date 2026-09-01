@@ -167,6 +167,32 @@
   .sync-note{font-size:12px; color:var(--muted); line-height:1.7; margin:0 0 14px;}
   .sync-actions{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; align-items:center;}
   .switch-row{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--paper); margin-top:12px;}
+
+  /* ---------- Calendar view ---------- */
+  .view-toggle{display:flex; gap:8px; margin-bottom:16px;}
+  .view-toggle button{padding:7px 16px; font-size:13px;}
+  .view-toggle button.active{background:var(--gold); color:#1b1200; border-color:var(--gold);}
+  .cal-nav{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;}
+  .cal-nav button{background:transparent; border:1px solid var(--line); color:var(--paper); padding:6px 14px; font-size:16px;}
+  .cal-nav button:hover{border-color:var(--gold); color:var(--gold);}
+  .cal-month-label{font-family:'Noto Serif TC',serif; font-size:18px; font-weight:700; color:var(--paper);}
+  .cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:6px;}
+  .cal-dow{text-align:center; font-size:11px; color:var(--muted); padding-bottom:4px; letter-spacing:.08em;}
+  .cal-cell{
+    aspect-ratio:1/1; border:1px solid var(--line); border-radius:6px;
+    padding:6px; cursor:default; position:relative; background:var(--panel);
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .cal-cell.empty{border:none; background:transparent;}
+  .cal-cell.has-entry{cursor:pointer;}
+  .cal-cell.has-entry:hover{border-color:var(--gold);}
+  .cal-cell.today{border-color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold);}
+  .cal-daynum{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--muted);}
+  .cal-dots{display:flex; flex-wrap:wrap; gap:3px; align-items:center;}
+  .cal-dot{width:8px; height:8px; border-radius:50%; flex-shrink:0;}
+  .cal-count{font-size:10px; color:var(--gold); font-family:'IBM Plex Mono',monospace;}
+  .cal-day-detail{margin-top:16px;}
+  .cal-day-detail-title{font-size:13px; color:var(--gold); margin-bottom:8px; letter-spacing:.05em;}
 </style>
 </head>
 <body>
@@ -392,7 +418,20 @@
   </div>
 
   <h2 class="ledger-title">歷史日誌</h2>
+  <div class="view-toggle">
+    <button class="btn-ghost active" id="btn-view-list" onclick="setLedgerView('list')">列表檢視</button>
+    <button class="btn-ghost" id="btn-view-cal" onclick="setLedgerView('calendar')">日曆檢視</button>
+  </div>
   <div id="ledger-list"></div>
+  <div id="calendar-view" style="display:none;">
+    <div class="cal-nav">
+      <button onclick="calShiftMonth(-1)">‹</button>
+      <div class="cal-month-label" id="cal-month-label"></div>
+      <button onclick="calShiftMonth(1)">›</button>
+    </div>
+    <div class="cal-grid" id="cal-grid"></div>
+    <div class="cal-day-detail" id="cal-day-detail"></div>
+  </div>
 
 </div>
 
@@ -593,6 +632,7 @@ function renderLedger(){
   const box = document.getElementById('ledger-list');
   if(list.length === 0){
     box.innerHTML = '<div class="empty-state">還沒有日誌，填好上面的表單後按「儲存今日日誌」開始記錄。</div>';
+    if(ledgerViewMode === 'calendar') renderCalendar();
     return;
   }
   box.innerHTML = list.map(e => {
@@ -612,6 +652,90 @@ function renderLedger(){
       <button class="row-del" onclick="deleteEntry('${e.id}', event)" title="刪除">✕</button>
     </div>`;
   }).join('');
+  if(ledgerViewMode === 'calendar') renderCalendar();
+}
+
+/* ---------------- 日曆檢視 ---------------- */
+let ledgerViewMode = 'list';
+const today = new Date();
+let calYear = today.getFullYear();
+let calMonth = today.getMonth(); // 0-indexed
+
+function setLedgerView(mode){
+  ledgerViewMode = mode;
+  document.getElementById('btn-view-list').classList.toggle('active', mode==='list');
+  document.getElementById('btn-view-cal').classList.toggle('active', mode==='calendar');
+  document.getElementById('ledger-list').style.display = mode==='list' ? '' : 'none';
+  document.getElementById('calendar-view').style.display = mode==='calendar' ? '' : 'none';
+  if(mode==='calendar') renderCalendar();
+}
+function calShiftMonth(delta){
+  calMonth += delta;
+  if(calMonth < 0){ calMonth = 11; calYear--; }
+  if(calMonth > 11){ calMonth = 0; calYear++; }
+  document.getElementById('cal-day-detail').innerHTML = '';
+  renderCalendar();
+}
+function pad2(n){ return n<10 ? '0'+n : ''+n; }
+function renderCalendar(){
+  const label = document.getElementById('cal-month-label');
+  if(!label) return; // view not yet in DOM
+  label.textContent = calYear + ' 年 ' + (calMonth+1) + ' 月';
+
+  const all = loadEntries().filter(e => !e.deleted && e.date);
+  const byDate = {};
+  all.forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
+
+  const firstOfMonth = new Date(calYear, calMonth, 1);
+  const startWeekday = firstOfMonth.getDay(); // 0=Sun
+  const daysInMonth = new Date(calYear, calMonth+1, 0).getDate();
+  const todayStr = today.getFullYear()+'-'+pad2(today.getMonth()+1)+'-'+pad2(today.getDate());
+
+  const dowNames = ['日','一','二','三','四','五','六'];
+  let html = dowNames.map(d => `<div class="cal-dow">${d}</div>`).join('');
+
+  for(let i=0; i<startWeekday; i++){
+    html += `<div class="cal-cell empty"></div>`;
+  }
+  for(let d=1; d<=daysInMonth; d++){
+    const dateStr = calYear+'-'+pad2(calMonth+1)+'-'+pad2(d);
+    const dayEntries = byDate[dateStr] || [];
+    const hasEntry = dayEntries.length > 0;
+    const isToday = dateStr === todayStr;
+    let dots = '';
+    dayEntries.slice(0,4).forEach(e => {
+      const cls = trendClass(e['taiex-chg']);
+      const color = cls==='up' ? 'var(--up)' : (cls==='down' ? 'var(--down)' : 'var(--muted)');
+      dots += `<span class="cal-dot" style="background:${color}"></span>`;
+    });
+    const countBadge = dayEntries.length > 1 ? `<span class="cal-count">×${dayEntries.length}</span>` : '';
+    html += `<div class="cal-cell ${hasEntry?'has-entry':''} ${isToday?'today':''}" ${hasEntry?`onclick="showCalDayDetail('${dateStr}')"`:''}>
+      <div class="cal-daynum">${d}</div>
+      <div class="cal-dots">${dots}${countBadge}</div>
+    </div>`;
+  }
+  document.getElementById('cal-grid').innerHTML = html;
+}
+function showCalDayDetail(dateStr){
+  const entries = loadEntries().filter(e => !e.deleted && e.date === dateStr);
+  const box = document.getElementById('cal-day-detail');
+  if(entries.length === 0){ box.innerHTML = ''; return; }
+  if(entries.length === 1){
+    editEntry(entries[0].id);
+    return;
+  }
+  box.innerHTML = `<div class="cal-day-detail-title">${dateStr}（共 ${entries.length} 筆，點一筆載入編輯）</div>` +
+    entries.map(e => {
+      const note = (e.notes||'').replace(/</g,'&lt;');
+      return `<div class="entry-row" onclick="editEntry('${e.id}')">
+        <div class="stamp">${dateStr.slice(5).replace('-','/')}</div>
+        <div class="entry-info">
+          <div class="entry-note">${note || '（無心得）'}</div>
+        </div>
+        <div class="entry-taiex ${trendClass(e['taiex-chg'])}">大盤 ${fmtSigned(e['taiex-chg'])}</div>
+        <button class="row-del" onclick="deleteEntry('${e.id}', event)" title="刪除">✕</button>
+      </div>`;
+    }).join('');
 }
 function exportAll(){
   const list = loadEntries();
