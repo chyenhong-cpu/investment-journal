@@ -210,7 +210,7 @@
     </div>
     <div class="date-field">
       <label>日期</label>
-      <input type="date" id="f-date">
+      <input type="date" id="f-date" onchange="handleDateChange()">
     </div>
   </div>
 
@@ -519,6 +519,26 @@ function clearForm(){
   editingId = null;
   document.getElementById('f-date').value = new Date().toISOString().slice(0,10);
   FIELD_IDS.forEach(id => document.getElementById(id).value = '');
+}
+function handleDateChange(){
+  const dateStr = document.getElementById('f-date').value;
+  if(!dateStr) return;
+  const matches = loadEntries().filter(e => !e.deleted && e.date === dateStr);
+  if(matches.length === 0){
+    editingId = null;
+    FIELD_IDS.forEach(id => document.getElementById(id).value = '');
+    calcTotals();
+    showToast(dateStr + ' 還沒有資料，表單已清空，可以直接填寫');
+  } else if(matches.length === 1){
+    editingId = matches[0].id;
+    fillForm(matches[0]);
+    showToast('已載入 ' + dateStr + ' 的日誌，編輯後按「儲存今日日誌」更新');
+  } else {
+    const last = matches[matches.length-1];
+    editingId = last.id;
+    fillForm(last);
+    showToast(dateStr + ' 有 ' + matches.length + ' 筆資料，已載入最後一筆（可切到日曆檢視點這天看全部）');
+  }
 }
 function showToast(msg){
   const el = document.getElementById('toast');
