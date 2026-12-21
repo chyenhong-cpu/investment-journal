@@ -714,7 +714,10 @@ function taiexTsToDateStr(ts, gmtoffsetSec){
 }
 
 async function fetchTaiexHistory(range){
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=${range}&interval=1d`;
+  // 瀏覽器直接呼叫 Yahoo Finance 會被 CORS 擋下（"Failed to fetch"），
+  // 所以透過公開的 CORS 中介服務 allorigins 轉一手，讓瀏覽器看到的回應帶有允許跨網域的標頭。
+  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=${range}&interval=1d`;
+  const url = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
   const res = await fetch(url);
   if(!res.ok) throw new Error('HTTP ' + res.status);
   const json = await res.json();
