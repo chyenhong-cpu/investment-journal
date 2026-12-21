@@ -469,7 +469,7 @@
   <div class="section">
     <div class="section-head">
       <h2>📈 大盤走勢圖</h2>
-      <button class="btn-ghost" style="margin-left:auto;" onclick="syncTaiexIndex('5y')">重新抓取近 5 年</button>
+      <button class="btn-ghost" style="margin-left:auto;" onclick="syncTaiexIndex()">重新讀取大盤資料</button>
     </div>
     <div class="section-body">
       <div class="chart-legend">
@@ -482,7 +482,7 @@
         <div class="chart-tooltip" id="chart-tooltip"></div>
       </div>
       <p class="chart-note">
-        K 棒與下方成交量柱狀圖，自動抓取 Yahoo Finance 公開的大盤（^TWII）歷史資料，不是用你手動填的「大盤」欄位，所以不用再為了畫圖特別去 key 開高低收量。資料是每日收盤後更新的歷史資料，不是即時報價。如果那天的自動資料還沒抓到（例如太新或網路被擋），才會退回用你有填的大盤欄位概估。出入金三角形仍然來自你自己填的「個人持股」出入金，這是外部資料來源沒有的個人資料。
+        K 棒與下方成交量柱狀圖，讀取 repo 裡的 <code>taiex-history.json</code>——這個檔案由 GitHub Actions 在它自己的伺服器上每個平日自動呼叫 Yahoo Finance（^TWII）產生，不是你的瀏覽器直接呼叫，所以不會被跨網域限制擋下，也不用再為了畫圖特別去 key 開高低收量。資料是每日收盤後更新，不是即時報價。如果找不到這個檔案（例如還沒設定 GitHub Actions，或它還沒成功跑過一次），才會退回用你有填的大盤欄位概估。出入金三角形仍然來自你自己填的「個人持股」出入金，這是外部資料來源沒有的個人資料。
       </p>
     </div>
   </div>
@@ -705,59 +705,39 @@ function saveTaiexCache(cache){
   try{ localStorage.setItem(TAIEX_CACHE_KEY, JSON.stringify(cache)); }catch(e){}
 }
 
-function taiexTsToDateStr(ts, gmtoffsetSec){
-  const shifted = new Date((ts + (gmtoffsetSec || 0)) * 1000);
-  const y = shifted.getUTCFullYear();
-  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(shifted.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-async function fetchTaiexHistory(range){
-  // 瀏覽器直接呼叫 Yahoo Finance 會被 CORS 擋下（"Failed to fetch"），
-  // 所以透過公開的 CORS 中介服務 allorigins 轉一手，讓瀏覽器看到的回應帶有允許跨網域的標頭。
-  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=${range}&interval=1d`;
-  const url = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+async function fetchTaiexHistory(){
+  // 瀏覽器直接呼叫 Yahoo／TWSE 或透過公開 CORS 中介服務都會被擋下（"Failed to fetch"），
+  // 所以改讀「同一個 repo 裡」的 taiex-history.json——這個檔案是 GitHub Actions 在它自己的伺服器上
+  // 定期呼叫 Yahoo Finance 產生、直接 commit 進 repo 的，網頁讀自己 repo 的檔案是「同源」，
+  // 完全不會遇到 CORS 問題。
+  const url = `./taiex-history.json?t=${Date.now()}`; // 加時間戳避免瀏覽器快取舊檔案
   const res = await fetch(url);
-  if(!res.ok) throw new Error('HTTP ' + res.status);
+  if(!res.ok){
+    if(res.status === 404) throw new Error('找不到 taiex-history.json（GitHub Actions 可能還沒成功跑過一次）');
+    throw new Error('HTTP ' + res.status);
+  }
   const json = await res.json();
-  const result = json && json.chart && json.chart.result && json.chart.result[0];
-  if(!result) throw new Error('回傳格式異常');
-  const ts = result.timestamp || [];
-  const q = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
-  const gmtoffset = result.meta ? result.meta.gmtoffset : 0;
-  const out = {};
-  ts.forEach((t, i) => {
-    const close = q.close ? q.close[i] : null;
-    if(close === null || close === undefined || isNaN(close)) return;
-    const dateStr = taiexTsToDateStr(t, gmtoffset);
-    out[dateStr] = {
-      open: q.open ? q.open[i] : null,
-      high: q.high ? q.high[i] : null,
-      low: q.low ? q.low[i] : null,
-      close: close,
-      volume: q.volume ? q.volume[i] : null
-    };
-  });
-  return out;
+  if(!json || !json.byDate) throw new Error('資料格式異常');
+  return json;
 }
 
 let taiexSyncing = false;
-async function syncTaiexIndex(range){
+async function syncTaiexIndex(){
   if(taiexSyncing) return;
   taiexSyncing = true;
   const statusEl = document.getElementById('taiex-sync-status');
-  if(statusEl) statusEl.textContent = '更新中...';
+  if(statusEl) statusEl.textContent = '讀取中...';
   try{
-    const data = await fetchTaiexHistory(range);
+    const data = await fetchTaiexHistory();
     const cache = loadTaiexCache();
-    Object.assign(cache.byDate, data);
+    Object.assign(cache.byDate, data.byDate);
     cache.lastFetchAt = new Date().toISOString();
     saveTaiexCache(cache);
-    if(statusEl) statusEl.textContent = '已更新（' + new Date(cache.lastFetchAt).toLocaleString('zh-TW') + '，資料來源 Yahoo Finance，非即時）';
+    const dataUpdatedAt = data.updatedAt ? new Date(data.updatedAt).toLocaleString('zh-TW') : '未知時間';
+    if(statusEl) statusEl.textContent = '已讀取（資料更新於 ' + dataUpdatedAt + '，來源 Yahoo Finance，由 GitHub Actions 每日更新）';
     renderTaiexChart();
   }catch(err){
-    if(statusEl) statusEl.textContent = '自動抓取失敗：' + err.message + '（暫時改用你手動填的大盤收盤資料畫圖）';
+    if(statusEl) statusEl.textContent = '自動讀取失敗：' + err.message + '（暫時改用你手動填的大盤收盤資料畫圖）';
     renderTaiexChart();
   }finally{
     taiexSyncing = false;
@@ -1281,7 +1261,7 @@ if(_cfg){
   fillSyncForm(_cfg);
   pullFromCloud(true);
 }
-syncTaiexIndex('2y'); // 背景自動抓近 2 年大盤資料（含成交量），不卡畫面
+syncTaiexIndex(); // 背景讀取 taiex-history.json（由 GitHub Actions 每日更新，含成交量），不卡畫面
 </script>
 </body>
 </html>
