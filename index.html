@@ -536,8 +536,8 @@ function saveEntry(){
   if(idx >= 0) list[idx] = data; else list.unshift(data);
   list.sort((a,b) => (b.date||'').localeCompare(a.date||''));
   saveEntries(list);
-  editingId = null;
-  showToast('已儲存');
+  showToast('已儲存，表單已清空，可以繼續填下一筆');
+  clearForm();
   renderLedger();
   renderPerformance();
   const cfg = loadConfig();
