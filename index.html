@@ -467,18 +467,22 @@
 
   <!-- 大盤走勢圖 -->
   <div class="section">
-    <div class="section-head"><h2>📈 大盤走勢圖</h2></div>
+    <div class="section-head">
+      <h2>📈 大盤走勢圖</h2>
+      <button class="btn-ghost" style="margin-left:auto;" onclick="syncTaiexIndex('5y')">重新抓取近 5 年</button>
+    </div>
     <div class="section-body">
       <div class="chart-legend">
         <span><span class="tri buy"></span> 入金（三角形越大，金額越大，滑鼠移上去看數字）</span>
         <span><span class="tri sell"></span> 出金（同上）</span>
+        <span id="taiex-sync-status" style="margin-left:auto;color:var(--muted);">尚未更新</span>
       </div>
       <div class="chart-wrap">
         <div id="taiex-chart"></div>
         <div class="chart-tooltip" id="chart-tooltip"></div>
       </div>
       <p class="chart-note">
-        K 棒只用有填「大盤收盤」的日誌畫出來；沒有填「開盤」的日子，開盤價用前一天的收盤概估，僅供參考。出入金三角形也只會畫在同一天有填大盤收盤的日誌上。
+        K 棒與下方成交量柱狀圖，自動抓取 Yahoo Finance 公開的大盤（^TWII）歷史資料，不是用你手動填的「大盤」欄位，所以不用再為了畫圖特別去 key 開高低收量。資料是每日收盤後更新的歷史資料，不是即時報價。如果那天的自動資料還沒抓到（例如太新或網路被擋），才會退回用你有填的大盤欄位概估。出入金三角形仍然來自你自己填的「個人持股」出入金，這是外部資料來源沒有的個人資料。
       </p>
     </div>
   </div>
@@ -680,37 +684,127 @@ function fmtMoney(n){
 /* ---------------- 大盤走勢圖 ---------------- */
 let taiexChart = null;
 let taiexSeries = null;
+let taiexVolumeSeries = null;
 let taiexCashflowByDate = {};
+
+// ---- 大盤歷史資料（自動抓取，不依賴手動輸入；來源：Yahoo Finance ^TWII，非即時，每日收盤後更新） ----
+const TAIEX_CACHE_KEY = 'taiex-index-cache-v2';
+
+function loadTaiexCache(){
+  try{
+    const raw = localStorage.getItem(TAIEX_CACHE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(!parsed.byDate) parsed.byDate = {};
+      return parsed;
+    }
+  }catch(e){}
+  return { byDate:{}, lastFetchAt:null };
+}
+function saveTaiexCache(cache){
+  try{ localStorage.setItem(TAIEX_CACHE_KEY, JSON.stringify(cache)); }catch(e){}
+}
+
+function taiexTsToDateStr(ts, gmtoffsetSec){
+  const shifted = new Date((ts + (gmtoffsetSec || 0)) * 1000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function fetchTaiexHistory(range){
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=${range}&interval=1d`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  const result = json && json.chart && json.chart.result && json.chart.result[0];
+  if(!result) throw new Error('回傳格式異常');
+  const ts = result.timestamp || [];
+  const q = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+  const gmtoffset = result.meta ? result.meta.gmtoffset : 0;
+  const out = {};
+  ts.forEach((t, i) => {
+    const close = q.close ? q.close[i] : null;
+    if(close === null || close === undefined || isNaN(close)) return;
+    const dateStr = taiexTsToDateStr(t, gmtoffset);
+    out[dateStr] = {
+      open: q.open ? q.open[i] : null,
+      high: q.high ? q.high[i] : null,
+      low: q.low ? q.low[i] : null,
+      close: close,
+      volume: q.volume ? q.volume[i] : null
+    };
+  });
+  return out;
+}
+
+let taiexSyncing = false;
+async function syncTaiexIndex(range){
+  if(taiexSyncing) return;
+  taiexSyncing = true;
+  const statusEl = document.getElementById('taiex-sync-status');
+  if(statusEl) statusEl.textContent = '更新中...';
+  try{
+    const data = await fetchTaiexHistory(range);
+    const cache = loadTaiexCache();
+    Object.assign(cache.byDate, data);
+    cache.lastFetchAt = new Date().toISOString();
+    saveTaiexCache(cache);
+    if(statusEl) statusEl.textContent = '已更新（' + new Date(cache.lastFetchAt).toLocaleString('zh-TW') + '，資料來源 Yahoo Finance，非即時）';
+    renderTaiexChart();
+  }catch(err){
+    if(statusEl) statusEl.textContent = '自動抓取失敗：' + err.message + '（暫時改用你手動填的大盤收盤資料畫圖）';
+    renderTaiexChart();
+  }finally{
+    taiexSyncing = false;
+  }
+}
 
 function buildTaiexChartData(){
   const all = loadEntries().filter(e => !e.deleted && e.date);
   const byDate = {};
   all.forEach(e => { byDate[e.date] = e; }); // 同一天多筆，取最後存入的那筆（物件覆蓋即可）
-  const dates = Object.keys(byDate).sort();
+  const diaryDates = Object.keys(byDate);
+
+  const idxCache = loadTaiexCache();
+  const idxDates = Object.keys(idxCache.byDate || {});
+  const allDates = Array.from(new Set([...idxDates, ...diaryDates])).sort();
 
   const candles = [];
   let prevClose = null;
-  dates.forEach(d => {
+  allDates.forEach(d => {
+    const auto = idxCache.byDate ? idxCache.byDate[d] : null;
     const e = byDate[d];
-    const close = parseFloat(e['taiex-close']);
-    if(isNaN(close)) { return; }
-    const high = parseFloat(e['taiex-high']);
-    const low = parseFloat(e['taiex-low']);
-    const openRaw = parseFloat(e['taiex-open']);
-    const open = !isNaN(openRaw) ? openRaw : (prevClose !== null ? prevClose : close);
+    let open, high, low, close, volume;
+    if(auto && auto.close != null && !isNaN(auto.close)){
+      // 優先用自動抓回來的資料，不用你手動填的大盤欄位
+      open = auto.open; high = auto.high; low = auto.low; close = auto.close;
+      volume = (auto.volume != null && !isNaN(auto.volume)) ? auto.volume : (e ? parseFloat(e['taiex-vol']) : undefined);
+    } else if(e) {
+      // 自動資料還沒抓到這天（太新、太舊，或抓取失敗），退回用你手動填的大盤欄位畫圖
+      close = parseFloat(e['taiex-close']);
+      if(isNaN(close)) { return; }
+      const highRaw = parseFloat(e['taiex-high']);
+      const lowRaw = parseFloat(e['taiex-low']);
+      const openRaw = parseFloat(e['taiex-open']);
+      open = !isNaN(openRaw) ? openRaw : (prevClose !== null ? prevClose : close);
+      high = !isNaN(highRaw) ? Math.max(highRaw, open, close) : Math.max(open, close);
+      low = !isNaN(lowRaw) ? Math.min(lowRaw, open, close) : Math.min(open, close);
+      volume = parseFloat(e['taiex-vol']);
+    } else {
+      return;
+    }
     candles.push({
-      time: d,
-      open: open,
-      high: !isNaN(high) ? Math.max(high, open, close) : Math.max(open, close),
-      low: !isNaN(low) ? Math.min(low, open, close) : Math.min(open, close),
-      close: close
+      time: d, open, high, low, close,
+      volume: (volume != null && !isNaN(volume)) ? volume : undefined
     });
     prevClose = close;
   });
 
   const cashflowByDate = {};
   const candleDates = new Set(candles.map(c => c.time));
-  dates.forEach(d => {
+  diaryDates.forEach(d => {
     const e = byDate[d];
     const cf = parseFloat(e['my-cashflow']);
     if(!isNaN(cf) && cf !== 0 && candleDates.has(d)) cashflowByDate[d] = cf;
@@ -735,7 +829,7 @@ function renderTaiexChart(){
       height: 420,
       layout: { background: { color: 'transparent' }, textColor: '#8b93a5', fontFamily: "'IBM Plex Mono', monospace" },
       grid: { vertLines: { color: 'rgba(201,161,92,0.08)' }, horzLines: { color: 'rgba(201,161,92,0.08)' } },
-      rightPriceScale: { borderColor: 'rgba(201,161,92,0.22)' },
+      rightPriceScale: { borderColor: 'rgba(201,161,92,0.22)', scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderColor: 'rgba(201,161,92,0.22)' },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
     });
@@ -743,6 +837,14 @@ function renderTaiexChart(){
       upColor: '#d64545', downColor: '#2f9e64',
       borderUpColor: '#d64545', borderDownColor: '#2f9e64',
       wickUpColor: '#d64545', wickDownColor: '#2f9e64'
+    });
+    taiexVolumeSeries = taiexChart.addHistogramSeries({
+      priceFormat: { type: 'volume' },
+      priceScaleId: 'taiex-volume',
+      color: 'rgba(139,147,165,0.55)'
+    });
+    taiexVolumeSeries.priceScale().applyOptions({
+      scaleMargins: { top: 0.82, bottom: 0 }
     });
     window.addEventListener('resize', () => {
       if(taiexChart) taiexChart.applyOptions({ width: container.clientWidth });
@@ -754,8 +856,10 @@ function renderTaiexChart(){
         return;
       }
       const d = param.seriesData.get(taiexSeries);
+      const v = param.seriesData.get(taiexVolumeSeries);
       const dateStr = param.time;
       let html = `${dateStr}<br>收 ${d.close.toLocaleString()}　高 ${d.high.toLocaleString()}　低 ${d.low.toLocaleString()}`;
+      if(v && v.value !== undefined) html += `<br>量 ${Math.round(v.value).toLocaleString()}`;
       const cf = taiexCashflowByDate[dateStr];
       if(cf !== undefined){
         const color = cf > 0 ? 'var(--up)' : 'var(--down)';
@@ -770,6 +874,13 @@ function renderTaiexChart(){
   }
 
   taiexSeries.setData(candles);
+  taiexVolumeSeries.setData(
+    candles.filter(c => c.volume !== undefined).map(c => ({
+      time: c.time,
+      value: c.volume,
+      color: c.close >= c.open ? 'rgba(214,69,69,0.55)' : 'rgba(47,158,100,0.55)'
+    }))
+  );
 
   const cfValues = Object.values(cashflowByDate).map(v => Math.abs(v));
   const maxAbsCf = cfValues.length ? Math.max(...cfValues) : 0;
@@ -1167,6 +1278,7 @@ if(_cfg){
   fillSyncForm(_cfg);
   pullFromCloud(true);
 }
+syncTaiexIndex('2y'); // 背景自動抓近 2 年大盤資料（含成交量），不卡畫面
 </script>
 </body>
 </html>
