@@ -16,8 +16,8 @@
     --muted:#8b93a5;
     --gold:#c9a15c;
     --gold-soft: rgba(201,161,92,0.12);
-    --up:#d64545;      /* 漲＝紅（台股慣例） */
-    --down:#2f9e64;    /* 跌＝綠 */
+    --up:#d64545;      /* 漲／買＝紅（台股慣例） */
+    --down:#2f9e64;    /* 跌／賣＝綠 */
     --focus:#e8c98a;
   }
   *{box-sizing:border-box;}
@@ -28,15 +28,22 @@
       var(--ink);
     color:var(--paper);
     font-family:'Noto Sans TC', sans-serif;
-    padding:32px 20px 80px;
+    padding:32px 20px 100px;
   }
   .wrap{max-width:1040px; margin:0 auto;}
+  .main-grid > .col > .section:last-child{margin-bottom:0;}
+  @media (min-width:980px){
+    .wrap{max-width:1360px;}
+    .main-grid{display:grid; grid-template-columns:1fr 1fr; gap:0 20px; align-items:start;}
+  }
 
-  /* ---------- Masthead ---------- */
+  /* ---------- Masthead (sticky) ---------- */
   .masthead{
+    position:sticky; top:0; z-index:100;
+    background:var(--ink);
     display:flex; align-items:flex-end; justify-content:space-between;
     border-bottom:2px solid var(--gold);
-    padding-bottom:14px; margin-bottom:28px; gap:16px; flex-wrap:wrap;
+    padding:14px 0; margin:-14px 0 28px; gap:16px; flex-wrap:wrap;
   }
   .masthead h1{
     font-family:'Noto Serif TC', serif; font-weight:900;
@@ -96,7 +103,6 @@
   .subgroup-title{font-size:12px; color:var(--gold); letter-spacing:.08em; margin-bottom:8px; font-weight:700;}
 
   /* ---------- Buttons ---------- */
-  .actions{display:flex; gap:10px; margin:22px 0 40px; flex-wrap:wrap;}
   button{
     font-family:'Noto Sans TC',sans-serif; font-size:14px; font-weight:700;
     padding:11px 22px; border-radius:6px; cursor:pointer; border:1px solid transparent;
@@ -107,6 +113,23 @@
   .btn-ghost:hover{border-color:var(--gold); color:var(--gold);}
   .btn-danger{background:transparent; color:var(--up); border-color:rgba(214,69,69,0.4);}
   .btn-danger:hover{background:rgba(214,69,69,0.1);}
+
+  /* ---------- Floating action bar ---------- */
+  .floating-actions{
+    position:fixed; right:18px; top:50%; transform:translateY(-50%);
+    display:flex; flex-direction:column; gap:8px; z-index:300;
+  }
+  .floating-actions button{
+    padding:10px 16px; font-size:12px; white-space:nowrap;
+    box-shadow:0 4px 14px rgba(0,0,0,0.45);
+  }
+  @media (max-width:760px){
+    .floating-actions{
+      top:auto; bottom:14px; left:50%; right:auto; transform:translateX(-50%);
+      flex-direction:row; flex-wrap:wrap; justify-content:center; max-width:94vw;
+    }
+    .floating-actions button{padding:9px 12px; font-size:11px;}
+  }
 
   /* ---------- Ledger list ---------- */
   .ledger-title{
@@ -140,6 +163,7 @@
     position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
     background:var(--gold); color:#1b1200; padding:10px 20px; border-radius:6px;
     font-size:13px; font-weight:700; opacity:0; pointer-events:none; transition:opacity .25s;
+    z-index:400;
   }
   .toast.show{opacity:1;}
 
@@ -198,6 +222,22 @@
   .cal-day-detail{margin-top:16px;}
   .cal-day-detail-title{font-size:13px; color:var(--gold); margin-bottom:8px; letter-spacing:.05em;}
   mark{background:var(--gold); color:#1b1200; padding:0 2px; border-radius:2px;}
+
+  /* ---------- Chart ---------- */
+  .chart-wrap{position:relative;}
+  #taiex-chart{width:100%; height:420px;}
+  .chart-tooltip{
+    position:absolute; pointer-events:none; display:none;
+    background:var(--panel-2); border:1px solid var(--gold); border-radius:6px;
+    padding:7px 11px; font-size:12px; font-family:'IBM Plex Mono',monospace;
+    color:var(--paper); z-index:50; white-space:nowrap; line-height:1.6;
+  }
+  .chart-note{font-size:12px; color:var(--muted); line-height:1.7; margin:12px 0 0;}
+  .chart-legend{display:flex; gap:18px; font-size:11px; color:var(--muted); margin-bottom:10px; flex-wrap:wrap;}
+  .chart-legend span{display:inline-flex; align-items:center; gap:5px;}
+  .chart-legend .tri{width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent;}
+  .chart-legend .tri.buy{border-bottom:8px solid var(--up);}
+  .chart-legend .tri.sell{border-top:8px solid var(--down);}
 </style>
 </head>
 <body>
@@ -242,11 +282,51 @@
     </div>
   </div>
 
-  <!-- 大盤 -->
+  <!-- 績效總覽 -->
+  <h2 class="ledger-title">績效總覽</h2>
+  <div class="section" style="margin-bottom:24px;">
+    <div class="section-body">
+      <div class="grid" style="margin-bottom:16px;">
+        <div class="field"><label>區間起（留空＝全部）</label><input type="date" id="perf-range-start" onchange="renderPerformance()"></div>
+        <div class="field"><label>區間迄（留空＝全部）</label><input type="date" id="perf-range-end" onchange="renderPerformance()"></div>
+        <div class="field" style="justify-content:flex-end;">
+          <button class="btn-ghost" onclick="document.getElementById('perf-range-start').value='';document.getElementById('perf-range-end').value='';renderPerformance();">清除區間（看全部）</button>
+        </div>
+      </div>
+      <div class="grid" id="perf-summary">
+        <div class="field readonly"><label>起始（日期／部位）</label><input type="text" id="perf-start" readonly></div>
+        <div class="field readonly"><label>最新（日期／部位）</label><input type="text" id="perf-end" readonly></div>
+        <div class="field readonly"><label>期間累計出入金</label><input type="text" id="perf-cashflow" readonly></div>
+        <div class="field readonly"><label>估算市場損益</label><input type="text" id="perf-pnl" readonly></div>
+        <div class="field readonly"><label>估算報酬率</label><input type="text" id="perf-return" readonly></div>
+        <div class="field readonly"><label>估算年化報酬率</label><input type="text" id="perf-annual" readonly></div>
+      </div>
+      <p class="sync-note" style="margin-top:12px; margin-bottom:0;">
+        用 Modified Dietz 方式估算：把每筆「出入金」依照它離區間終點還剩多少天數加權，盡量把資金進出的影響從報酬率裡剔除。日誌筆數越多、出入金記錄越完整，這個估算會越準；只有一兩筆資料時僅供參考。選了區間，就只會用區間內（含頭尾）的日誌來算。
+      </p>
+    </div>
+  </div>
+
+  <div class="main-grid">
+  <div class="col">
+
+  <!-- 個人持股 -->
   <div class="section">
-    <div class="section-head"><span class="tag">01</span><h2>大盤（加權指數）</h2></div>
+    <div class="section-head"><span class="tag">01</span><h2>個人持股</h2></div>
     <div class="section-body">
       <div class="grid">
+        <div class="field"><label>目前總部位（市值，數字）</label><input type="number" step="1" id="my-position"></div>
+        <div class="field"><label>出入金增減（入金填正數／出金填負數）</label><input type="number" step="1" id="my-cashflow"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 大盤 -->
+  <div class="section">
+    <div class="section-head"><span class="tag">02</span><h2>大盤（加權指數）</h2></div>
+    <div class="section-body">
+      <div class="grid">
+        <div class="field"><label>開盤（選填，留空則走勢圖以前一日收盤概估）</label><input type="number" step="0.01" id="taiex-open"></div>
         <div class="field"><label>收盤</label><input type="number" step="0.01" id="taiex-close" oninput="calcTotals()"></div>
         <div class="field"><label>高</label><input type="number" step="0.01" id="taiex-high"></div>
         <div class="field"><label>低</label><input type="number" step="0.01" id="taiex-low"></div>
@@ -263,7 +343,7 @@
 
   <!-- 期指 -->
   <div class="section">
-    <div class="section-head"><span class="tag">02</span><h2>期指（台指期）</h2></div>
+    <div class="section-head"><span class="tag">03</span><h2>期指（台指期）</h2></div>
     <div class="section-body">
       <div class="grid">
         <div class="field"><label>收盤</label><input type="number" step="0.01" id="fut-close"></div>
@@ -279,9 +359,12 @@
     </div>
   </div>
 
+  </div>
+  <div class="col">
+
   <!-- 櫃買指數 -->
   <div class="section">
-    <div class="section-head"><span class="tag">03</span><h2>櫃買指數</h2></div>
+    <div class="section-head"><span class="tag">04</span><h2>櫃買指數</h2></div>
     <div class="section-body">
       <div class="grid">
         <div class="field"><label>收盤</label><input type="number" step="0.01" id="tpex-close" oninput="calcTotals()"></div>
@@ -293,7 +376,7 @@
 
   <!-- 三大法人 -->
   <div class="section">
-    <div class="section-head"><span class="tag">04</span><h2>三大法人</h2></div>
+    <div class="section-head"><span class="tag">05</span><h2>三大法人</h2></div>
     <div class="section-body">
       <div class="subgroup">
         <div class="subgroup-title">現貨買賣超（億）</div>
@@ -321,24 +404,13 @@
 
   <!-- 融資融券 -->
   <div class="section">
-    <div class="section-head"><span class="tag">05</span><h2>融資融券</h2></div>
+    <div class="section-head"><span class="tag">06</span><h2>融資融券</h2></div>
     <div class="section-body">
       <div class="grid">
         <div class="field"><label>融資增減</label><input type="number" step="0.01" id="margin-chg"></div>
         <div class="field"><label>融資餘額</label><input type="number" step="0.01" id="margin-bal"></div>
         <div class="field"><label>融券增減</label><input type="number" step="0.01" id="short-chg"></div>
         <div class="field"><label>融券餘額</label><input type="number" step="0.01" id="short-bal"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 個人持股 -->
-  <div class="section">
-    <div class="section-head"><span class="tag">06</span><h2>個人持股</h2></div>
-    <div class="section-body">
-      <div class="grid">
-        <div class="field"><label>目前總部位（市值，數字）</label><input type="number" step="1" id="my-position"></div>
-        <div class="field"><label>出入金增減（入金填正數／出金填負數）</label><input type="number" step="1" id="my-cashflow"></div>
       </div>
     </div>
   </div>
@@ -390,34 +462,23 @@
     </div>
   </div>
 
-  <div class="actions">
-    <button class="btn-primary" onclick="saveEntry()">儲存今日日誌</button>
-    <button class="btn-ghost" onclick="clearForm()">清空表單</button>
-    <button class="btn-ghost" onclick="document.getElementById('import-file').click()">匯入 JSON</button>
-    <button class="btn-ghost" onclick="exportAll()">匯出全部 JSON</button>
-    <input type="file" id="import-file" accept="application/json" onchange="importFile(event)">
+  </div>
   </div>
 
-  <h2 class="ledger-title">績效總覽</h2>
-  <div class="section" style="margin-bottom:24px;">
+  <!-- 大盤走勢圖 -->
+  <div class="section">
+    <div class="section-head"><h2>📈 大盤走勢圖</h2></div>
     <div class="section-body">
-      <div class="grid" style="margin-bottom:16px;">
-        <div class="field"><label>區間起（留空＝全部）</label><input type="date" id="perf-range-start" onchange="renderPerformance()"></div>
-        <div class="field"><label>區間迄（留空＝全部）</label><input type="date" id="perf-range-end" onchange="renderPerformance()"></div>
-        <div class="field" style="justify-content:flex-end;">
-          <button class="btn-ghost" onclick="document.getElementById('perf-range-start').value='';document.getElementById('perf-range-end').value='';renderPerformance();">清除區間（看全部）</button>
-        </div>
+      <div class="chart-legend">
+        <span><span class="tri buy"></span> 入金（三角形越大，金額越大，滑鼠移上去看數字）</span>
+        <span><span class="tri sell"></span> 出金（同上）</span>
       </div>
-      <div class="grid" id="perf-summary">
-        <div class="field readonly"><label>起始（日期／部位）</label><input type="text" id="perf-start" readonly></div>
-        <div class="field readonly"><label>最新（日期／部位）</label><input type="text" id="perf-end" readonly></div>
-        <div class="field readonly"><label>期間累計出入金</label><input type="text" id="perf-cashflow" readonly></div>
-        <div class="field readonly"><label>估算市場損益</label><input type="text" id="perf-pnl" readonly></div>
-        <div class="field readonly"><label>估算報酬率</label><input type="text" id="perf-return" readonly></div>
-        <div class="field readonly"><label>估算年化報酬率</label><input type="text" id="perf-annual" readonly></div>
+      <div class="chart-wrap">
+        <div id="taiex-chart"></div>
+        <div class="chart-tooltip" id="chart-tooltip"></div>
       </div>
-      <p class="sync-note" style="margin-top:12px; margin-bottom:0;">
-        用 Modified Dietz 方式估算：把每筆「出入金」依照它離區間終點還剩多少天數加權，盡量把資金進出的影響從報酬率裡剔除。日誌筆數越多、出入金記錄越完整，這個估算會越準；只有一兩筆資料時僅供參考。選了區間，就只會用區間內（含頭尾）的日誌來算。
+      <p class="chart-note">
+        K 棒只用有填「大盤收盤」的日誌畫出來；沒有填「開盤」的日子，開盤價用前一天的收盤概估，僅供參考。出入金三角形也只會畫在同一天有填大盤收盤的日誌上。
       </p>
     </div>
   </div>
@@ -446,8 +507,17 @@
 
 </div>
 
+<div class="floating-actions">
+  <button class="btn-primary" onclick="saveEntry()">儲存今日日誌</button>
+  <button class="btn-ghost" onclick="clearForm()">清空表單</button>
+  <button class="btn-ghost" onclick="document.getElementById('import-file').click()">匯入 JSON</button>
+  <button class="btn-ghost" onclick="exportAll()">匯出全部 JSON</button>
+</div>
+<input type="file" id="import-file" accept="application/json" onchange="importFile(event)">
+
 <div class="toast" id="toast"></div>
 
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 const STORAGE_KEY = 'investment-journal-entries-v1';
 const SYNC_CONFIG_KEY = 'investment-journal-sync-config-v1';
@@ -455,7 +525,7 @@ const DATA_FILE = 'data.json';
 let editingId = null;
 
 const FIELD_IDS = [
-  'taiex-close','taiex-high','taiex-low','taiex-chg','taiex-pct','taiex-vol','taiex-dif','taiex-macd','taiex-k','taiex-d',
+  'taiex-open','taiex-close','taiex-high','taiex-low','taiex-chg','taiex-pct','taiex-vol','taiex-dif','taiex-macd','taiex-k','taiex-d',
   'fut-close','fut-high','fut-low','fut-chg','fut-vol','fut-dif','fut-macd','fut-k','fut-d',
   'tpex-close','tpex-chg','tpex-pct',
   'inst-trust','inst-foreign','inst-dealer','inst-total',
@@ -606,7 +676,116 @@ function fmtMoney(n){
   const sign = n>0 ? '+' : '';
   return sign + Math.round(n).toLocaleString();
 }
+
+/* ---------------- 大盤走勢圖 ---------------- */
+let taiexChart = null;
+let taiexSeries = null;
+let taiexCashflowByDate = {};
+
+function buildTaiexChartData(){
+  const all = loadEntries().filter(e => !e.deleted && e.date);
+  const byDate = {};
+  all.forEach(e => { byDate[e.date] = e; }); // 同一天多筆，取最後存入的那筆（物件覆蓋即可）
+  const dates = Object.keys(byDate).sort();
+
+  const candles = [];
+  let prevClose = null;
+  dates.forEach(d => {
+    const e = byDate[d];
+    const close = parseFloat(e['taiex-close']);
+    if(isNaN(close)) { return; }
+    const high = parseFloat(e['taiex-high']);
+    const low = parseFloat(e['taiex-low']);
+    const openRaw = parseFloat(e['taiex-open']);
+    const open = !isNaN(openRaw) ? openRaw : (prevClose !== null ? prevClose : close);
+    candles.push({
+      time: d,
+      open: open,
+      high: !isNaN(high) ? Math.max(high, open, close) : Math.max(open, close),
+      low: !isNaN(low) ? Math.min(low, open, close) : Math.min(open, close),
+      close: close
+    });
+    prevClose = close;
+  });
+
+  const cashflowByDate = {};
+  const candleDates = new Set(candles.map(c => c.time));
+  dates.forEach(d => {
+    const e = byDate[d];
+    const cf = parseFloat(e['my-cashflow']);
+    if(!isNaN(cf) && cf !== 0 && candleDates.has(d)) cashflowByDate[d] = cf;
+  });
+
+  return { candles, cashflowByDate };
+}
+
+function renderTaiexChart(){
+  const container = document.getElementById('taiex-chart');
+  if(!container) return;
+  if(typeof LightweightCharts === 'undefined'){
+    container.innerHTML = '<div class="empty-state">走勢圖函式庫載入失敗（可能是網路擋住了外部資源），稍後重新整理看看。</div>';
+    return;
+  }
+  const { candles, cashflowByDate } = buildTaiexChartData();
+  taiexCashflowByDate = cashflowByDate;
+
+  if(!taiexChart){
+    taiexChart = LightweightCharts.createChart(container, {
+      width: container.clientWidth,
+      height: 420,
+      layout: { background: { color: 'transparent' }, textColor: '#8b93a5', fontFamily: "'IBM Plex Mono', monospace" },
+      grid: { vertLines: { color: 'rgba(201,161,92,0.08)' }, horzLines: { color: 'rgba(201,161,92,0.08)' } },
+      rightPriceScale: { borderColor: 'rgba(201,161,92,0.22)' },
+      timeScale: { borderColor: 'rgba(201,161,92,0.22)' },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+    });
+    taiexSeries = taiexChart.addCandlestickSeries({
+      upColor: '#d64545', downColor: '#2f9e64',
+      borderUpColor: '#d64545', borderDownColor: '#2f9e64',
+      wickUpColor: '#d64545', wickDownColor: '#2f9e64'
+    });
+    window.addEventListener('resize', () => {
+      if(taiexChart) taiexChart.applyOptions({ width: container.clientWidth });
+    });
+    const tooltip = document.getElementById('chart-tooltip');
+    taiexChart.subscribeCrosshairMove(param => {
+      if(!param || !param.time || !param.point || !param.seriesData || !param.seriesData.get(taiexSeries)){
+        tooltip.style.display = 'none';
+        return;
+      }
+      const d = param.seriesData.get(taiexSeries);
+      const dateStr = param.time;
+      let html = `${dateStr}<br>收 ${d.close.toLocaleString()}　高 ${d.high.toLocaleString()}　低 ${d.low.toLocaleString()}`;
+      const cf = taiexCashflowByDate[dateStr];
+      if(cf !== undefined){
+        const color = cf > 0 ? 'var(--up)' : 'var(--down)';
+        const label = cf > 0 ? '入金' : '出金';
+        html += `<br><span style="color:${color}">${label} ${cf>0?'+':''}${Math.round(cf).toLocaleString()}</span>`;
+      }
+      tooltip.innerHTML = html;
+      tooltip.style.display = 'block';
+      tooltip.style.left = Math.min(param.point.x + 16, container.clientWidth - 160) + 'px';
+      tooltip.style.top = (param.point.y + 12) + 'px';
+    });
+  }
+
+  taiexSeries.setData(candles);
+
+  const cfValues = Object.values(cashflowByDate).map(v => Math.abs(v));
+  const maxAbsCf = cfValues.length ? Math.max(...cfValues) : 0;
+  const markers = Object.keys(cashflowByDate).sort().map(d => {
+    const cf = cashflowByDate[d];
+    const ratio = maxAbsCf > 0 ? Math.abs(cf) / maxAbsCf : 0.5;
+    const size = 0.7 + ratio * 1.8; // 0.7 ~ 2.5
+    return cf > 0
+      ? { time: d, position: 'belowBar', color: '#d64545', shape: 'arrowUp', size }
+      : { time: d, position: 'aboveBar', color: '#2f9e64', shape: 'arrowDown', size };
+  });
+  taiexSeries.setMarkers(markers);
+}
+
 function renderPerformance(){
+  renderTaiexChart();
   const rangeStart = document.getElementById('perf-range-start').value;
   const rangeEnd = document.getElementById('perf-range-end').value;
 
@@ -838,7 +1017,7 @@ function importFile(ev){
       const merged = Object.values(map).sort((a,b) => (b.date||'').localeCompare(a.date||''));
       saveEntries(merged);
       renderLedger();
-  renderPerformance();
+      renderPerformance();
       showToast('匯入完成，共 ' + merged.length + ' 筆');
     }catch(err){
       showToast('匯入失敗：檔案格式不對');
@@ -951,7 +1130,7 @@ async function pullFromCloud(silent){
     const merged = mergeByUpdatedAt(local, remote.entries);
     saveEntries(merged);
     renderLedger();
-  renderPerformance();
+    renderPerformance();
     setSyncStatus('已同步（' + new Date().toLocaleTimeString() + '）', 'ok');
     if(!silent) showToast('雲端資料已拉回並合併');
   }catch(err){
@@ -970,7 +1149,7 @@ async function pushToCloud(silent){
     saveEntries(merged);
     await ghPutFile(cfg, merged, remote.exists ? remote.sha : null);
     renderLedger();
-  renderPerformance();
+    renderPerformance();
     setSyncStatus('已同步（' + new Date().toLocaleTimeString() + '）', 'ok');
     if(!silent) showToast('已推送到雲端');
   }catch(err){
